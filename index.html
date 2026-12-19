@@ -27,8 +27,9 @@ nav button{background:none;color:var(--mut);min-height:48px;border:0;font-size:1
 <div id="status">Start…</div>
 
 <section id="login" class="card hide">
-  <div class="f"><span class="lbl">E-mail</span><input id="em" type="email" autocomplete="username"></div>
-  <div class="f"><span class="lbl">Hasło</span><input id="pw" type="password" autocomplete="current-password"></div>
+  <div class="f"><span class="lbl">E-mail</span><input id="em" type="email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+  <div class="f"><span class="lbl">Hasło</span><input id="pw" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off"></div>
+  <label class="lbl"><input id="sp" type="checkbox" style="width:auto;min-height:0;margin-right:6px">Pokaż hasło</label>
   <button id="go">Zaloguj</button><div id="lerr" class="lbl"></div>
 </section>
 
@@ -186,9 +187,10 @@ async function start() {
   await loadDashboard();
 }
 $('#go').onclick = async () => {
-  const { error } = await sb.auth.signInWithPassword({ email: $('#em').value, password: $('#pw').value });
-  if (error) $('#lerr').textContent = 'Nie udało się zalogować.'; else start();
+  const { error } = await sb.auth.signInWithPassword({ email: $('#em').value.trim().toLowerCase(), password: $('#pw').value });
+  if (error) $('#lerr').textContent = 'Nie udało się zalogować: ' + error.message; else start();
 };
+$('#sp').onchange = () => ($('#pw').type = $('#sp').checked ? 'text' : 'password');
 $('#out').onclick = async () => { await sb.auth.signOut(); start(); };
 
 async function loadPayers() {
@@ -212,7 +214,7 @@ async function loadDashboard() {
   let pmd, ded, offline = false;
   if (pm.error || de.error) {
     const sn = jget(SNAP, null);
-    if (!sn) return status('Brak połączenia i brak danych lokalnych');
+    if (!sn) return status('Błąd odczytu danych: ' + ((pm.error || de.error)?.message ?? 'brak połączenia') + (navigator.onLine ? '' : ' (offline)'));
     pmd = sn.raw; ded = sn.ded; offline = true;
   } else {
     pmd = pm.data; ded = de.data; jset(SNAP, { raw: pmd, ded, payers, off: jget(SNAP, {}).off });
