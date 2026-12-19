@@ -1,0 +1,724 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Monitor PIT</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#F8DCEA">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{--bg:#F8DCEA;--card:#E4D9FB;--line:#C3B1EE;--acc:#6D28D9;--ink:#1D1631;--mut:#433B60;--warn:#FBEFD9;--warnt:#6B3A06}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 Inter,system-ui,sans-serif;padding:16px 14px 90px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid .card{margin:0}
+.lbl{font-size:12px;color:var(--mut)}.big{font-size:20px;font-weight:700}.hero{font-size:32px;font-weight:700}
+.bar{height:10px;background:#BFAEEA;border-radius:99px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--acc)}
+.alert{background:var(--warn);color:var(--warnt);border-radius:12px;padding:12px;margin-bottom:12px}
+input,select,button,textarea{font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);width:100%;min-height:44px}
+button{background:var(--acc);color:#fff;border:0;font-weight:600}button.sec{background:#fff;color:var(--acc);border:1px solid var(--acc)}
+.row{display:grid;grid-template-columns:2fr 1.2fr;gap:6px;margin-bottom:8px}.row label{grid-column:1/3;font-size:13px}
+.row label input{width:auto;min-height:0;margin-right:6px}
+.f{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);border-top:1px solid var(--line);padding:6px 4px calc(10px + env(safe-area-inset-bottom))}
+nav button{background:none;color:var(--mut);min-height:48px;border:0;font-size:11px;padding:6px 0}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}nav button.on{color:var(--acc);font-weight:700}
+#status{font-size:12px;color:var(--mut);margin-bottom:10px}.hide{display:none}
+</style></head><body>
+<div id="status">Start…</div>
+
+<section id="login" class="card hide">
+  <div class="f"><span class="lbl">E-mail</span><input id="em" type="email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+  <div class="f"><span class="lbl">Hasło</span><input id="pw" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off"></div>
+  <label class="lbl"><input id="sp" type="checkbox" style="width:auto;min-height:0;margin-right:6px">Pokaż hasło</label>
+  <button id="go">Zaloguj</button><div id="lerr" class="lbl"></div>
+</section>
+
+<main id="app" class="hide">
+  <section id="v-dash">
+    <div id="alerts"></div>
+    <div class="card"><div class="lbl">Podstawa opodatkowania YTD (rzeczywista), rok <span id="d-year"></span></div><div class="hero" id="d-base">–</div>
+      <div class="bar"><i id="d-bar" style="width:0"></i></div>
+      <div class="lbl"><span id="d-pct"></span> limitu 120 000 zł · do progu: <span id="d-left"></span></div></div>
+    <div class="grid">
+      <div class="card"><div class="lbl">Zaliczki PIT pobrane</div><div class="big" id="d-adv">–</div></div>
+      <div class="card"><div class="lbl">Prognoza podatku rocznego</div><div class="big" id="d-tax">–</div></div>
+      <div class="card"><div class="lbl">Podstawa na koniec roku (prognoza)</div><div class="big" id="d-fbase">–</div></div>
+      <div class="card"><div class="lbl" id="d-difl">Dopłata / nadpłata</div><div class="big" id="d-dif">–</div></div>
+    </div>
+    <p class="lbl">Przekroczenie progu wg prognozy: <span id="d-month"></span>. Wartości szacunkowe; wpisy „prognoza” liczone osobno od rzeczywistych.</p>
+    <div class="card"><div class="lbl">Narastająca podstawa opodatkowania</div><div id="ch-cum"></div><div class="lbl" id="ch-cum-note"></div></div>
+    <div class="card"><div class="lbl">Przychody miesięczne wg źródeł (rzeczywiste)</div><div id="ch-inc"></div><div id="ch-leg" class="lbl"></div></div>
+    <div class="card"><div class="lbl" style="margin-bottom:6px">Ostatnie wypłaty</div><div id="d-last"></div></div>
+    <div class="card"><div class="lbl" style="margin-bottom:6px">Notatki, rok <span id="n-year"></span></div>
+      <textarea id="nb" rows="6" placeholder="Notatki, przypomnienia, pytania do księgowej…" style="width:100%;resize:vertical"></textarea>
+      <div class="lbl" id="ns"></div></div>
+  </section>
+
+  <section id="v-add" class="hide">
+    <div class="card">
+      <div class="f"><span class="lbl">Płatnik</span><select id="payer"></select></div>
+      <details><summary class="lbl">Dodaj płatnika</summary>
+        <div class="f"><input id="pn" placeholder="Nazwa"><select id="pk"><option value="etat">etat</option><option value="zlecenie">zlecenie</option><option value="inne">inne</option></select>
+        <label><input id="p2" type="checkbox" style="width:auto;min-height:0"> PIT-2 złożony u tego płatnika</label><button class="sec" id="padd">Zapisz płatnika</button></div></details>
+      <div class="f"><span class="lbl">Data uzyskania przychodu</span><input id="dt" type="date"></div>
+      <div class="f"><span class="lbl">Rodzaj wpisu</span><select id="kd"><option value="actual">rzeczywista</option><option value="forecast">prognoza</option></select></div>
+      <div class="f"><span class="lbl">Opis wpisu (opcjonalnie)</span><input id="nt" placeholder="np. Wypłata za listopad, Zlecenie 12.12"></div>
+    </div>
+    <div class="card"><div class="lbl">Składniki przychodu</div><div id="rows"></div><button class="sec" id="radd">Dodaj składnik</button></div>
+    <div class="card">
+      <div class="f"><span class="lbl">Brutto z paska (zł, opcjonalnie; puste = suma składników)</span><input id="gr" type="number" step="0.01"></div>
+      <div class="f"><span class="lbl">Netto z paska (zł, opcjonalnie)</span><input id="ne" type="number" step="0.01"></div>
+      <div class="f"><span class="lbl">Koszty uzyskania przychodu (zł)</span><input id="co" type="number" step="0.01" value="0"></div>
+      <div class="f"><span class="lbl">Składki społeczne pracownika (zł, bez zdrowotnej)</span><input id="so" type="number" step="0.01" value="0"></div>
+      <div class="f"><span class="lbl">Zaliczka PIT z paska (zł)</span><input id="ad" type="number" step="0.01" value="0"></div>
+      <div class="f"><span class="lbl">Podstawa PIT wg płatnika (zł, opcjonalnie)</span><input id="pb" type="number" step="0.01"></div>
+    </div>
+    <div class="card"><div class="lbl">Kontrola</div><div id="chk">Wpisz składniki.</div></div>
+    <button id="save">Zapisz wypłatę</button>
+  </section>
+
+  <section id="v-hist" class="hide">
+    <div class="f"><select id="hf"><option value="all">Wszystkie wpisy</option><option value="actual">Rzeczywiste</option><option value="forecast">Prognozy</option></select></div>
+    <div id="hist"></div>
+  </section>
+
+  <section id="v-det" class="hide"><div id="det"></div></section>
+
+  <section id="v-ikze" class="hide">
+    <div class="card"><div class="lbl">IKZE: wpłacono w roku / limit</div><div class="big" id="k-sum">–</div>
+      <div class="lbl" id="k-left"></div><div class="lbl" id="k-ben"></div><div class="lbl" id="k-pot"></div>
+      <div class="lbl">Wartości szacunkowe. Odliczenie przysługuje przy spełnieniu warunków ustawowych.</div></div>
+    <div class="card"><div class="f"><span class="lbl">Data wpłaty</span><input id="kd2" type="date"></div>
+      <div class="f"><span class="lbl">Kwota (zł)</span><input id="ka" type="number" step="0.01"></div><button id="kadd">Zapisz wpłatę</button></div>
+    <div id="klist"></div>
+  </section>
+
+  <section id="v-off" class="hide">
+    <div class="card"><div class="lbl">Dochody poza skalą (nie wchodzą do progu 120 000 zł)</div><div class="big" id="o-sum">–</div><div class="lbl" id="o-tax"></div></div>
+    <div class="card">
+      <div class="f"><span class="lbl">Rodzaj</span><select id="ot"><option value="interest">odsetki (lokata, konto)</option><option value="bonds">obligacje skarbowe</option><option value="etf">ETF / zysk kapitałowy</option><option value="other">inne</option></select></div>
+      <div class="f"><span class="lbl">Data</span><input id="od" type="date"></div>
+      <div class="f"><span class="lbl">Kwota (zł)</span><input id="oa" type="number" step="0.01"></div>
+      <div class="f"><span class="lbl">Podatek pobrany u źródła (zł)</span><input id="ox" type="number" step="0.01" value="0"></div>
+      <button id="oadd">Zapisz</button></div>
+    <div id="olist"></div>
+  </section>
+
+  <section id="v-zal" class="hide">
+    <div class="card"><div class="lbl">Zaliczki pobrane (rzeczywiste)</div><div class="big" id="z-sum">–</div><div class="lbl" id="z-tax"></div><div class="lbl" id="z-dif"></div></div>
+    <div id="z-list"></div>
+    <p class="lbl">Każdy płatnik pobiera zaliczki niezależnie (zwykle 12%). Podatek roczny liczy się od łącznej podstawy, więc przy kilku płatnikach możliwa jest dopłata. Kwota zmniejszająca (PIT-2) jest w rozliczeniu rocznym uwzględniana raz. Zaliczki nie są ostatecznym podatkiem.</p>
+  </section>
+
+  <section id="v-prog" class="hide">
+    <p class="lbl">Prognoza = dane rzeczywiste + Twoje wpisy „prognoza” + średnia miesięczna z pozostałych miesięcy. Etat bez zmian; zlecenia: 50% / 100% / 150% dotychczasowej średniej. Wszystko to szacunki.</p>
+    <div id="p-list"></div>
+    <div class="card"><div class="lbl">Symulator dodatkowego dochodu (scenariusz realistyczny)</div>
+      <div class="f"><select id="st"><option value="premia">Premia na etacie</option><option value="zlecenie">Zlecenie (20% kosztów)</option></select></div>
+      <div class="f"><input id="sa" type="number" step="0.01" placeholder="Kwota brutto, np. 5000"></div>
+      <button id="sim">Policz wpływ</button><div id="sres" style="margin-top:8px"></div>
+      <div class="lbl">Założenia: premia obciążona składkami pracownika 13,71%; zlecenie bez składek społecznych. Składka zdrowotna nie obniża podstawy PIT, a jej wpływ nie jest tu uwzględniony.</div></div>
+  </section>
+
+  <section id="v-yrs" class="hide"><div id="y-list"></div><button class="sec" id="y-new">Dodaj kolejny rok podatkowy</button></section>
+
+  <section id="v-more" class="hide card"><div class="f">
+    <button class="sec" data-go="prog">Prognoza roczna</button><button class="sec" data-go="ikze">Ulgi i odliczenia (IKZE)</button>
+    <button class="sec" data-go="off">Dochody poza skalą</button><button class="sec" data-go="yrs">Lata podatkowe</button><button class="sec" data-go="set">Ustawienia i kopie</button></div></section>
+
+  <section id="v-set" class="hide card">
+    <div class="lbl">Parametry roku podatkowego <b id="pyear"></b> (edytowalne)</div>
+    <div class="f"><span class="lbl">Próg podstawy (zł)</span><input id="pt" type="number"></div>
+    <div class="f"><span class="lbl">Stawka niższa (np. 0,12)</span><input id="pl" type="number" step="0.01"></div>
+    <div class="f"><span class="lbl">Stawka wyższa (np. 0,32)</span><input id="ph" type="number" step="0.01"></div>
+    <div class="f"><span class="lbl">Kwota zmniejszająca podatek (zł)</span><input id="pr" type="number"></div>
+    <div class="f"><span class="lbl">Limit wpłat IKZE (zł)</span><input id="pi" type="number"></div>
+    <div class="f"><span class="lbl">Limit zwolnienia ZFŚS (zł)</span><input id="pz" type="number"></div>
+    <div class="f"><button id="psave">Zapisz parametry roku</button></div>
+    <div class="f"><button id="xj">Eksport pełnej kopii (JSON)</button><button class="sec" id="xc">Eksport wypłat (CSV)</button></div>
+    <div class="f"><span class="lbl">Przywracanie z kopii JSON (plik jest najpierw sprawdzany)</span><input id="imf" type="file" accept="application/json,.json"><button class="sec" id="imp">Zweryfikuj i przywróć</button></div>
+    <div id="imsg" class="lbl"></div>
+    <button class="sec" id="out">Wyloguj</button>
+  </section>
+  <nav><button data-v="dash" class="on">Pulpit</button><button data-v="add">Dodaj</button><button data-v="hist">Wypłaty</button><button data-v="zal">Zaliczki</button><button data-v="more">Więcej</button></nav>
+</main>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.110.1/+esm';
+import { calculateYear, taxableIncome, paymentBase, controlAdvance, compareValue, projectYear, simulateExtra, SCENARIOS, PARAMS_2026 as P } from './src/taxEngine.js';
+import { CONFIG } from './config.js';
+
+const $ = (s) => document.querySelector(s);
+const zl = (n) => new Intl.NumberFormat('pl-PL', { style: 'currency', currency: 'PLN' }).format(n);
+const status = (t) => ($('#status').textContent = t);
+const sb = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+let Y = new Date().getFullYear(), PY = P;
+let payers = [], editing = null, cache = { pays: [], deds: [], raw: [], rawDed: [] };
+
+// Lokalna pamiec robocza: migawka danych i kolejka zmian czekajacych na synchronizacje.
+const OB = 'pit.outbox', SNAP = 'pit.snap';
+const jget = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const jset = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const outbox = () => jget(OB, []);
+const uid = () => crypto.randomUUID();
+const enqueue = (item) => jset(OB, [...outbox(), item]);
+// Identyfikatory tworzy urzadzenie, wiec ponowna wysylka jest bezpieczna (duplikat 23505 = juz zapisane).
+async function flush() {
+  const q = outbox();
+  if (!q.length || !navigator.onLine) return;
+  const left = [];
+  for (const it of q) {
+    let err;
+    if (it.kind === 'payment') {
+      err = (await sb.from('payments').insert(it.row)).error;
+      if (!err || err.code === '23505') err = (await sb.from('payment_components').insert(it.comps)).error;
+    } else err = (await sb.from(it.table).insert(it.row)).error;
+    if (err && err.code !== '23505') left.push(it);
+  }
+  jset(OB, left);
+  status(left.length ? `${left.length} zmian czeka na synchronizację` : 'Zsynchronizowano');
+}
+
+function view(v) {
+  for (const id of ['dash', 'add', 'hist', 'det', 'zal', 'prog', 'yrs', 'more', 'ikze', 'off', 'set']) $('#v-' + id).classList.toggle('hide', id !== v);
+  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.v === v || (b.dataset.v === 'hist' && v === 'det') || (b.dataset.v === 'more' && ['prog', 'yrs', 'ikze', 'off', 'set'].includes(v))));
+  if (v === 'yrs') renderYears();
+}
+document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => view(b.dataset.v)));
+document.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => view(b.dataset.go)));
+
+async function start() {
+  const { data: { session } } = await sb.auth.getSession();
+  $('#login').classList.toggle('hide', !!session);
+  $('#app').classList.toggle('hide', !session);
+  if (!session) return status('Zaloguj się');
+  await loadPayers();
+  await flush();
+  await loadParams();
+  await loadDashboard();
+  await loadNote();
+}
+$('#go').onclick = async () => {
+  const { error } = await sb.auth.signInWithPassword({ email: $('#em').value.trim().toLowerCase(), password: $('#pw').value });
+  if (error) $('#lerr').textContent = 'Nie udało się zalogować: ' + error.message; else start();
+};
+$('#sp').onchange = () => ($('#pw').type = $('#sp').checked ? 'text' : 'password');
+$('#out').onclick = async () => { await sb.auth.signOut(); start(); };
+
+async function loadPayers() {
+  const { data, error } = await sb.from('payers').select('*').order('name');
+  payers = error ? (jget(SNAP, {}).payers ?? []) : data;
+  $('#payer').replaceChildren(...payers.map((p) => Object.assign(document.createElement('option'), { value: p.id, textContent: p.name })));
+}
+$('#padd').onclick = async () => {
+  const name = $('#pn').value.trim();
+  if (!name) return;
+  const { error } = await sb.from('payers').insert({ name, kind: $('#pk').value, pit2_filed: $('#p2').checked });
+  if (error) return status('Nie zapisano płatnika'); $('#pn').value = ''; await loadPayers(); status('Zapisano');
+};
+
+async function loadDashboard() {
+  status('Wczytywanie…');
+  const [pm, de] = await Promise.all([
+    sb.from('payments').select('*, payment_components(*)').eq('tax_year', Y),
+    sb.from('deductions').select('*').eq('tax_year', Y),
+  ]);
+  let pmd, ded, offline = false;
+  if (pm.error || de.error) {
+    const sn = jget(SNAP, null);
+    if (!sn) return status('Błąd odczytu danych: ' + ((pm.error || de.error)?.message ?? 'brak połączenia') + (navigator.onLine ? '' : ' (offline)'));
+    pmd = sn.raw; ded = sn.ded; offline = true;
+  } else {
+    pmd = pm.data; ded = de.data; jset(SNAP, { raw: pmd, ded, payers, off: jget(SNAP, {}).off });
+  }
+  const pend = outbox();
+  pmd = [...pmd, ...pend.filter((i) => i.kind === 'payment').map((i) => ({ ...i.row, version: 0, pending: true, payment_components: i.comps }))];
+  ded = [...ded, ...pend.filter((i) => i.table === 'deductions').map((i) => ({ ...i.row, version: 0, pending: true }))];
+  const pays = pmd.map(toEngine);
+  const deds = ded.map((d) => ({ type: d.type, amount: +d.amount }));
+  cache = { pays, deds, raw: pmd, rawDed: ded };
+  const act = calc(pays, { deductions: deds, includeForecast: false });
+  const all = proj('realistyczny', deds, pays);
+  $('#d-base').textContent = zl(act.base);
+  $('#d-bar').style.width = Math.min(100, act.usedPct) + '%';
+  $('#d-pct').textContent = act.usedPct.toFixed(0) + '%';
+  $('#d-left').textContent = zl(Math.max(0, PY.threshold - act.base));
+  $('#d-adv').textContent = zl(act.advances);
+  $('#d-tax').textContent = zl(all.tax);
+  $('#d-fbase').textContent = zl(all.base);
+  $('#d-dif').textContent = zl(Math.abs(all.difference));
+  $('#d-difl').textContent = all.difference >= 0 ? 'Szac. dopłata' : 'Szac. nadpłata';
+  $('#d-year').textContent = Y;
+  $('#d-month').textContent = all.thresholdMonth ?? 'nie w tym roku';
+  const lvl = [100, 90, 80].find((l) => act.usedPct >= l);
+  const al = [];
+  if (PY.defaults) al.push(mk('div', { className: 'alert', textContent: `Rok ${Y} używa domyślnych parametrów z 2026. Sprawdź je w Ustawieniach.` }));
+  if (lvl) al.push(mk('div', { className: 'alert', textContent: `Wykorzystano ${lvl}% limitu ${zl(PY.threshold)} podstawy opodatkowania.` }));
+  $('#alerts').replaceChildren(...al);
+  renderHistory(); renderIkze(); renderProjection(); renderCharts(); await loadOff();
+  const n = outbox().length;
+  status(offline ? 'Offline: dane z ostatniej synchronizacji' + (n ? `. ${n} zmian czeka na wysłanie` : '') : n ? `${n} zmian czeka na synchronizację` : 'Zsynchronizowano');
+}
+
+// Formularz wypłaty
+function addRow(name = '', amount = '') {
+  const r = document.createElement('div'); r.className = 'row';
+  r.innerHTML = '<input class="n" placeholder="Nazwa składnika"><input class="a" type="number" step="0.01" placeholder="Kwota">' +
+    '<label><input class="x" type="checkbox">zwolniony z PIT</label><label><input class="z" type="checkbox">świadczenie ZFŚS (limit roczny)</label>';
+  r.querySelector('.n').value = name; r.querySelector('.a').value = amount;
+  $('#rows').append(r);
+}
+$('#radd').onclick = () => addRow();
+function readForm() {
+  const components = [...document.querySelectorAll('#rows .row')].map((r) => ({
+    name: r.querySelector('.n').value.trim(), amount: +r.querySelector('.a').value || 0,
+    pitExempt: r.querySelector('.x').checked, category: r.querySelector('.z').checked ? 'zfss' : 'other',
+  })).filter((c) => c.name && c.amount);
+  return { components, costs: +$('#co').value || 0, social: +$('#so').value || 0 };
+}
+const LBL = { ok: 'zgodne', rounding: 'różnica do 1 zł (zaokrąglenie)', warning: 'UWAGA: różnica powyżej 1 zł' };
+function control() {
+  const f = readForm();
+  const base = paymentBase(f, { remaining: PY.zfssExempt });
+  const payer = payers.find((p) => p.id === $('#payer').value);
+  const adv = controlAdvance(base, payer?.pit2_filed ? PY.reduction / 12 : 0);
+  const lines = [`Podstawa kontrolna: ${zl(base)}`, `Zaliczka kontrolna: ${zl(adv)}`];
+  if ($('#pb').value !== '') { const c = compareValue(base, +$('#pb').value); lines.push(`Podstawa vs płatnik: ${LBL[c.status]} (${zl(c.diff)})`); }
+  if ($('#ad').value !== '' && +$('#ad').value) { const c = compareValue(adv, +$('#ad').value); lines.push(`Zaliczka vs pasek: ${LBL[c.status]} (${zl(c.diff)})`); }
+  $('#chk').replaceChildren(...lines.map((t) => Object.assign(document.createElement('div'), { textContent: t })));
+  return { f, base };
+}
+$('#v-add').addEventListener('input', control);
+for (const id of ['#co', '#so', '#ad']) {
+  $(id).addEventListener('focus', () => { if (+$(id).value === 0) $(id).value = ''; });
+  $(id).addEventListener('blur', () => { if ($(id).value === '') $(id).value = 0; });
+}
+$('#save').onclick = async () => {
+  const { f, base } = control();
+  if (!$('#payer').value || !$('#dt').value || !f.components.length) return status('Uzupełnij płatnika, datę i składniki');
+  status('Zapisywanie…');
+  const gross = $('#gr').value !== '' ? +$('#gr').value : f.components.reduce((s, c) => s + c.amount, 0);
+  const row = {
+    tax_year: +$('#dt').value.slice(0, 4), payer_id: $('#payer').value, date_earned: $('#dt').value, kind: $('#kd').value, gross,
+    costs: f.costs, social: f.social, advance: +$('#ad').value || 0,
+    payer_base: $('#pb').value === '' ? null : +$('#pb').value, calc_snapshot: { base }, note: $('#nt').value.trim() || null, net: $('#ne').value === '' ? null : +$('#ne').value,
+  };
+  if (!editing) {
+    const id = uid();
+    enqueue({ kind: 'payment', row: { id, ...row }, comps: f.components.map((c) => ({ id: uid(), payment_id: id, name: c.name, amount: c.amount, category: c.category, pit_exempt: c.pitExempt })) });
+    await flush(); resetForm(); await loadDashboard(); return view('dash');
+  }
+  if (!navigator.onLine) return status('Edycja wymaga połączenia z internetem');
+  let p, oldIds = [];
+  if (editing) {
+    const r = await sb.from('payments').update(row).eq('id', editing.id).eq('version', editing.version).select();
+    if (r.error) return status('Błąd zapisu');
+    if (!r.data.length) {
+      if (!confirm('Ten wpis zmieniono na innym urządzeniu.\nOK = zapisz moją wersję (poprzednia zostaje w historii zmian).\nAnuluj = odrzuć moje zmiany i wczytaj wersję z serwera.')) { resetForm(); await loadDashboard(); return view('hist'); }
+      const cur = await sb.from('payments').select('version, payment_components(id)').eq('id', editing.id).single();
+      if (cur.error) return status('Wpis został usunięty na innym urządzeniu');
+      editing.version = cur.data.version; editing.compIds = cur.data.payment_components.map((c) => c.id);
+      return $('#save').onclick();
+    }
+    p = r.data[0]; oldIds = editing.compIds;
+  }
+  const ins = await sb.from('payment_components').insert(f.components.map((c) => ({
+    payment_id: p.id, name: c.name, amount: c.amount, category: c.category, pit_exempt: c.pitExempt })));
+  if (ins.error) { if (!editing) await sb.from('payments').delete().eq('id', p.id); return status('Błąd zapisu składników'); }
+  if (oldIds.length) await sb.from('payment_components').delete().in('id', oldIds); // stare dopiero po zapisaniu nowych
+  resetForm(); await loadDashboard(); view('dash');
+};
+function resetForm() {
+  editing = null; $('#save').textContent = 'Zapisz wypłatę'; $('#rows').replaceChildren(); addRow();
+  for (const id of ['#co', '#so', '#ad']) $(id).value = 0; $('#nt').value = ''; $('#gr').value = ''; $('#ne').value = ''; $('#pb').value = ''; $('#dt').value = '';
+}
+
+// Historia wypłat
+const mk = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+function histTitle(x) {
+  if (x.note) return x.note;
+  const n = (x.payment_components ?? []).map((c) => c.name);
+  return n.length ? n.slice(0, 3).join(', ') + (n.length > 3 ? '…' : '') : 'Wypłata';
+}
+function showDetail(x) {
+  const e = toEngine(x), py = payers.find((p) => p.id === x.payer_id);
+  const base = paymentBase(e, { remaining: PY.zfssExempt });
+  const adv = controlAdvance(base, py?.pit2_filed ? PY.reduction / 12 : 0);
+  const line = (a, b) => mk('div', { style: 'display:flex;justify-content:space-between;gap:10px;margin:3px 0' }, mk('span', { className: 'lbl', textContent: a }), mk('span', { textContent: b }));
+  const comps = (x.payment_components ?? []).map((c) => line(c.name + (c.pit_exempt ? ' (zwolniony z PIT)' : '') + (c.category === 'zfss' ? ' (ZFŚS)' : ''), zl(+c.amount)));
+  const chk = [line('Podstawa kontrolna (aplikacja)', zl(base)), line('Zaliczka kontrolna (aplikacja)', zl(adv))];
+  if (x.payer_base != null) { const c = compareValue(base, +x.payer_base); chk.push(line(`Podstawa wg płatnika ${zl(+x.payer_base)}`, `${LBL[c.status]} (${zl(c.diff)})`)); }
+  if (+x.advance) { const c = compareValue(adv, +x.advance); chk.push(line(`Zaliczka z paska ${zl(+x.advance)}`, `${LBL[c.status]} (${zl(c.diff)})`)); }
+  const when = (t) => (t ? new Date(t).toLocaleString('pl-PL') : '–');
+  $('#det').replaceChildren(
+    mk('div', { className: 'card' }, mk('div', { className: 'big', textContent: histTitle(x) }), line('Data uzyskania przychodu', x.date_earned),
+      line('Płatnik', `${py?.name ?? ''}${py ? ` (${py.kind})` : ''}`), line('Rodzaj wpisu', x.kind === 'actual' ? 'rzeczywista' : 'prognoza')),
+    mk('div', { className: 'card' }, mk('div', { className: 'lbl', textContent: 'Składniki przychodu' }), ...comps, line('Suma składników', zl((x.payment_components ?? []).reduce((t, c) => t + +c.amount, 0)))),
+    mk('div', { className: 'card' }, line('Brutto', zl(+x.gross)), line('Netto z paska', x.net == null ? 'brak' : zl(+x.net)), line('Koszty uzyskania przychodu', zl(+x.costs)), line('Składki społeczne', zl(+x.social)), line('Zaliczka PIT', zl(+x.advance)),
+      line('Podstawa wg płatnika', x.payer_base == null ? 'brak' : zl(+x.payer_base))),
+    mk('div', { className: 'card' }, mk('div', { className: 'lbl', textContent: 'Kontrola' }), ...chk),
+    mk('div', { className: 'card' }, line('Dodano', x.pending ? 'czeka na synchronizację' : when(x.created_at)), line('Ostatnia zmiana', x.pending ? '–' : when(x.updated_at)), line('Wersja', String(x.version))),
+    mk('div', { className: 'two' }, mk('button', { className: 'sec', textContent: 'Wróć', onclick: () => view('hist') }),
+      mk('button', { textContent: 'Edytuj', disabled: !!x.pending, onclick: () => editPayment(x) })));
+  view('det');
+}
+function baseMap() {
+  const z = { remaining: PY.zfssExempt }, m = {};
+  [...cache.raw].sort((a, b) => a.date_earned.localeCompare(b.date_earned)).forEach((x) => (m[x.id] = paymentBase(toEngine(x), z)));
+  return m;
+}
+function renderHistory() {
+  const flt = $('#hf').value, bm = baseMap();
+  const list = cache.raw.filter((x) => flt === 'all' || x.kind === flt).sort((a, b) => b.date_earned.localeCompare(a.date_earned));
+  const cell = (a, b) => mk('div', {}, mk('div', { className: 'lbl', textContent: a }), mk('div', { style: 'font-weight:600', textContent: b }));
+  const sm = 'min-height:40px;padding:6px 4px;font-size:14px';
+  $('#hist').replaceChildren(...list.map((x) => mk('div', { className: 'card' },
+    mk('div', { style: 'font-weight:600;margin-bottom:2px', textContent: histTitle(x) }),
+    mk('div', { className: 'lbl', textContent: `${x.date_earned} · ${payers.find((p) => p.id === x.payer_id)?.name ?? ''} · ${x.kind === 'actual' ? 'rzeczywista' : 'prognoza'}` }),
+    mk('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0' },
+      cell('Brutto', zl(+x.gross)), cell('Netto', x.net == null ? '–' : zl(+x.net)),
+      cell('Podstawa opodatkowania', zl(bm[x.id])), cell('Zaliczka na podatek', zl(+x.advance))),
+    mk('div', { className: 'three' },
+      mk('button', { className: 'sec', style: sm, textContent: 'Podgląd', onclick: () => showDetail(x) }),
+      mk('button', { className: 'sec', style: sm, textContent: 'Edytuj', onclick: () => editPayment(x) }),
+      mk('button', { className: 'sec', style: sm, textContent: 'Usuń', onclick: () => delPayment(x) })))));
+}
+$('#hf').onchange = renderHistory;
+function editPayment(x) {
+  if (x.pending) return status('Wpis czeka na synchronizację'); if (!navigator.onLine) return status('Edycja i usuwanie wymagają połączenia');
+  resetForm(); $('#rows').replaceChildren();
+  editing = { id: x.id, version: x.version, compIds: x.payment_components.map((c) => c.id) };
+  $('#payer').value = x.payer_id; $('#dt').value = x.date_earned; $('#kd').value = x.kind;
+  for (const c of x.payment_components) {
+    addRow(c.name, c.amount);
+    const r = $('#rows').lastElementChild; r.querySelector('.x').checked = c.pit_exempt; r.querySelector('.z').checked = c.category === 'zfss';
+  }
+  $('#nt').value = x.note ?? ''; $('#gr').value = x.gross; $('#ne').value = x.net ?? ''; $('#co').value = x.costs; $('#so').value = x.social; $('#ad').value = x.advance; $('#pb').value = x.payer_base ?? '';
+  $('#save').textContent = 'Zapisz zmiany'; control(); view('add');
+}
+async function delPayment(x) {
+  if (x.pending) return status('Wpis czeka na synchronizację'); if (!navigator.onLine) return status('Edycja i usuwanie wymagają połączenia');
+  if (!confirm('Usunąć ten wpis? Zmiana zostanie zapisana w historii modyfikacji.')) return;
+  const r = await sb.from('payments').delete().eq('id', x.id).eq('version', x.version).select();
+  if (r.error) return status('Błąd usuwania');
+  if (!r.data.length) return status('Konflikt: wpis zmieniono na innym urządzeniu. Odśwież.');
+  await loadDashboard();
+}
+
+// IKZE
+function renderIkze() {
+  const sum = cache.deds.filter((d) => d.type === 'ikze').reduce((s, d) => s + d.amount, 0);
+  const now = proj('realistyczny', cache.deds).tax;
+  const none = proj('realistyczny', []).tax;
+  const full = proj('realistyczny', [...cache.deds, { type: 'ikze', amount: PY.ikzeLimit }]).tax;
+  $('#k-sum').textContent = `${zl(sum)} / ${zl(PY.ikzeLimit)}`;
+  $('#k-left').textContent = `Pozostały limit: ${zl(Math.max(0, PY.ikzeLimit - sum))}`;
+  $('#k-ben').textContent = `Szac. korzyść z dotychczasowych wpłat: ${zl(none - now)}`;
+  $('#k-pot').textContent = `Szac. łączna korzyść przy pełnym limicie: ${zl(none - full)}`;
+  $('#klist').replaceChildren(...cache.rawDed.filter((d) => d.type === 'ikze').map((d) => mk('div', { className: 'card' },
+    mk('div', { textContent: `${d.date} · ${zl(+d.amount)}` }),
+    mk('div', { className: 'two' }, mk('button', { className: 'sec', textContent: 'Usuń', onclick: () => delRow('deductions', d) })))));
+}
+async function delRow(table, d) {
+  if (d.pending) return status('Wpis czeka na synchronizację'); if (!navigator.onLine) return status('Edycja i usuwanie wymagają połączenia');
+  if (!confirm('Usunąć wpis?')) return;
+  const r = await sb.from(table).delete().eq('id', d.id).eq('version', d.version).select();
+  if (r.error || !r.data.length) return status('Nie usunięto (błąd lub konflikt wersji). Odśwież.');
+  await loadDashboard();
+}
+$('#kadd').onclick = async () => {
+  if (!$('#kd2').value || !(+$('#ka').value > 0)) return status('Podaj datę i kwotę');
+  enqueue({ kind: 'row', table: 'deductions', row: { id: uid(), tax_year: +$('#kd2').value.slice(0, 4), type: 'ikze', date: $('#kd2').value, amount: +$('#ka').value } });
+  await flush(); $('#ka').value = ''; await loadDashboard();
+};
+
+// Dochody poza skalą
+const OT = { interest: 'odsetki', bonds: 'obligacje', etf: 'ETF', other: 'inne' };
+async function loadOff() {
+  const r = await sb.from('off_scale_income').select('*').eq('tax_year', Y).order('date', { ascending: false });
+  let data;
+  if (r.error) data = jget(SNAP, {}).off ?? [];
+  else { data = r.data; jset(SNAP, { ...jget(SNAP, {}), off: data }); }
+  data = [...data, ...outbox().filter((i) => i.table === 'off_scale_income').map((i) => ({ ...i.row, version: 0, pending: true }))];
+  $('#o-sum').textContent = zl(data.reduce((s, d) => s + +d.amount, 0));
+  $('#o-tax').textContent = `Podatek pobrany u źródła: ${zl(data.reduce((s, d) => s + +d.tax_withheld, 0))}`;
+  $('#olist').replaceChildren(...data.map((d) => mk('div', { className: 'card' },
+    mk('div', { textContent: `${d.date} · ${OT[d.type]} · ${zl(+d.amount)} (podatek ${zl(+d.tax_withheld)})` }),
+    mk('div', { className: 'two' }, mk('button', { className: 'sec', textContent: 'Usuń', onclick: () => delRow('off_scale_income', d) })))));
+}
+$('#oadd').onclick = async () => {
+  if (!$('#od').value || !$('#oa').value) return status('Podaj datę i kwotę');
+  enqueue({ kind: 'row', table: 'off_scale_income', row: { id: uid(), tax_year: +$('#od').value.slice(0, 4), type: $('#ot').value, date: $('#od').value, amount: +$('#oa').value, tax_withheld: +$('#ox').value || 0 } });
+  await flush(); $('#oa').value = ''; await loadDashboard();
+};
+
+// Rok podatkowy i parametry
+const calc = (p, o = {}) => calculateYear(p, { params: PY, ...o });
+const asOfDate = () => {
+  const t = new Date().toISOString().slice(0, 10), cy = +t.slice(0, 4);
+  return cy === Y ? t : Y < cy ? `${Y}-12-31` : `${Y}-01-01`;
+};
+const proj = (name = 'realistyczny', deds = cache.deds, pays = cache.pays) =>
+  projectYear(pays, { year: Y, asOf: asOfDate(), factors: SCENARIOS[name], deductions: deds, params: PY });
+const toEngine = (x) => {
+  const py = payers.find((p) => p.id === x.payer_id);
+  return {
+    date: x.date_earned, kind: x.kind, payerId: x.payer_id, payerKind: py?.kind, pit2: !!py?.pit2_filed,
+    costs: +x.costs, social: +x.social, advance: +x.advance,
+    components: x.payment_components.map((c) => ({ name: c.name, amount: +c.amount, category: c.category, pitExempt: c.pit_exempt })),
+  };
+};
+const paramsFor = (yr, rows) => { const t = rows.find((r) => r.year === yr); return t ? { ...P, ...t.params, year: yr } : { ...P, year: yr, defaults: yr !== 2026 }; };
+async function loadParams() {
+  const r = await sb.from('tax_years').select('*').eq('year', Y);
+  PY = r.error ? paramsFor(Y, []) : paramsFor(Y, r.data);
+  $('#pyear').textContent = Y;
+  [['#pt', 'threshold'], ['#pl', 'rateLow'], ['#ph', 'rateHigh'], ['#pr', 'reduction'], ['#pi', 'ikzeLimit'], ['#pz', 'zfssExempt']].forEach(([id, k]) => ($(id).value = PY[k]));
+}
+$('#psave').onclick = async () => {
+  if (!navigator.onLine) return status('Zapis parametrów wymaga połączenia');
+  const params = { threshold: +$('#pt').value, rateLow: +$('#pl').value, rateHigh: +$('#ph').value, reduction: +$('#pr').value, ikzeLimit: +$('#pi').value, zfssExempt: +$('#pz').value };
+  if (!(params.threshold > 0) || !(params.rateLow > 0 && params.rateLow < 1) || !(params.rateHigh > 0 && params.rateHigh < 1)) return status('Sprawdź wartości parametrów');
+  const { error } = await sb.from('tax_years').upsert({ year: Y, params }, { onConflict: 'user_id,year' });
+  if (error) return status('Błąd zapisu parametrów');
+  await loadParams(); await loadDashboard(); status('Zapisano parametry roku');
+};
+async function setYear(yr) { Y = yr; await loadParams(); await loadDashboard(); await loadNote(); view('dash'); }
+
+// Zaliczki i prognoza
+function renderProjection() {
+  const act = cache.pays.filter((x) => x.kind === 'actual');
+  const ids = [...new Set(act.map((x) => x.payerId))];
+  const real = proj('realistyczny');
+  $('#z-sum').textContent = zl(calc(act).advances);
+  $('#z-tax').textContent = `Prognozowany podatek roczny: ${zl(real.tax)}`;
+  $('#z-dif').textContent = `Prognozowana ${real.difference >= 0 ? 'dopłata' : 'nadpłata'}: ${zl(Math.abs(real.difference))} (zaliczki pobrane i przewidywane: ${zl(real.advances)})`;
+  $('#z-list').replaceChildren(...ids.map((id) => {
+    const c = calc(act.filter((x) => x.payerId === id)), py = payers.find((p) => p.id === id);
+    return mk('div', { className: 'card' }, mk('div', { className: 'big', textContent: py?.name ?? 'Płatnik' }),
+      mk('div', { className: 'lbl', textContent: `${py?.kind ?? ''}${py?.pit2_filed ? ' · PIT-2' : ''}` }),
+      mk('div', { textContent: `Zaliczki: ${zl(c.advances)} · podstawa: ${zl(c.totalBase)}` }));
+  }));
+  const names = { ostrozny: 'Ostrożny', realistyczny: 'Realistyczny', optymistyczny: 'Optymistyczny' };
+  $('#p-list').replaceChildren(...Object.keys(SCENARIOS).map((k) => {
+    const r = proj(k);
+    return mk('div', { className: 'card' }, mk('div', { className: 'big', textContent: names[k] }),
+      ...[`Przychód roczny: ${zl(r.totalIncome)}`, `Podstawa opodatkowania: ${zl(r.base)}`, `Próg ${zl(PY.threshold)}: ${r.thresholdMonth ? 'przekroczony w ' + r.thresholdMonth : 'nie zostanie przekroczony'}`,
+        `Podatek roczny: ${zl(r.tax)}`, `Zaliczki (pobrane i przewidywane): ${zl(r.advances)}`, `${r.difference >= 0 ? 'Dopłata' : 'Nadpłata'}: ${zl(Math.abs(r.difference))}`]
+        .map((t) => mk('div', { textContent: t })));
+  }));
+}
+$('#sim').onclick = () => {
+  const amount = +$('#sa').value;
+  if (!(amount > 0)) return;
+  const r = simulateExtra(cache.pays, { type: $('#st').value, amount, date: asOfDate() },
+    { year: Y, asOf: asOfDate(), factors: SCENARIOS.realistyczny, deductions: cache.deds, params: PY });
+  $('#sres').replaceChildren(...[`Dodatkowa podstawa: ${zl(r.extraBase)}`, `Podatek roczny: ${zl(r.taxBefore)} → ${zl(r.taxAfter)}`,
+    `Dodatkowy podatek: ${zl(r.deltaTax)} (${r.marginalPct.toFixed(1)}% kwoty brutto)`].map((t) => mk('div', { textContent: t })));
+};
+
+// Wykresy: czysty SVG, bez bibliotek (dziala tez offline)
+const MN = ['S', 'L', 'M', 'K', 'M', 'C', 'L', 'S', 'W', 'P', 'L', 'G'];
+const COLORS = ['#6D28D9', '#B45309', '#2E1065', '#BE185D', '#0F766E'];
+const kfmt = (v) => (v >= 1000 ? Math.round(v / 1000) + ' tys.' : String(Math.round(v)));
+const CW = 340, CH = 170, CL = 44, CR = 10, CT = 10, CB = 22;
+const xAt = (i) => CL + (i * (CW - CL - CR)) / 11;
+const yAt = (v, ymax) => CT + (CH - CT - CB) * (1 - v / ymax);
+function axes(ymax) {
+  let g = '';
+  for (const f of [0, 0.5, 1]) {
+    const y = yAt(ymax * f, ymax);
+    g += `<line x1="${CL}" x2="${CW - CR}" y1="${y}" y2="${y}" stroke="#C3B1EE" stroke-width="1"/><text x="${CL - 4}" y="${y + 3}" font-size="10" text-anchor="end" fill="#433B60">${kfmt(ymax * f)}</text>`;
+  }
+  for (let i = 0; i < 12; i++) g += `<text x="${xAt(i)}" y="${CH - 6}" font-size="10" text-anchor="middle" fill="#433B60">${MN[i]}</text>`;
+  return g;
+}
+function cum12(res) {
+  const by = {};
+  for (const c of res.cumulative) by[+c.month.slice(5, 7) - 1] = c.cumulative;
+  const vals = []; let prev = 0, last = -1;
+  for (let i = 0; i < 12; i++) { if (by[i] !== undefined) { prev = by[i]; last = i; } vals.push(prev); }
+  return { vals, last };
+}
+function cumulativeChart() {
+  const a = cum12(calc(cache.pays.filter((x) => x.kind === 'actual')));
+  const f = cum12(proj('realistyczny'));
+  const maxV = Math.max(...f.vals, ...a.vals, 1);
+  const showT = maxV >= 0.5 * PY.threshold;
+  const ymax = showT ? Math.max(maxV * 1.1, PY.threshold * 1.05) : Math.max(maxV * 1.2, 1000);
+  const pts = (vals, from, to) => vals.slice(from, to + 1).map((v, j) => `${j ? 'L' : 'M'}${xAt(from + j).toFixed(1)} ${yAt(v, ymax).toFixed(1)}`).join(' ');
+  let g = axes(ymax);
+  if (showT) { const y = yAt(PY.threshold, ymax); g += `<line x1="${CL}" x2="${CW - CR}" y1="${y}" y2="${y}" stroke="#BE185D" stroke-width="1.5" stroke-dasharray="5 3"/>`; }
+  g += `<path d="${pts(f.vals, Math.max(a.last, 0), 11)}" fill="none" stroke="#B45309" stroke-width="2" stroke-dasharray="5 3"/>`;
+  if (a.last >= 0) g += `<path d="${pts(a.vals, 0, a.last)}" fill="none" stroke="#6D28D9" stroke-width="3"/><circle cx="${xAt(a.last)}" cy="${yAt(a.vals[a.last], ymax)}" r="4" fill="#6D28D9"/>`;
+  $('#ch-cum').innerHTML = `<svg viewBox="0 0 ${CW} ${CH}" width="100%" role="img" aria-label="Narastająca podstawa opodatkowania w miesiącach">${g}</svg>`;
+  $('#ch-cum-note').textContent = `Linia ciągła: dane rzeczywiste. Przerywana: prognoza realistyczna. ` +
+    (showT ? `Różowa linia: próg ${zl(PY.threshold)}.` : `Próg ${zl(PY.threshold)} jest poza skalą wykresu.`);
+}
+function incomeChart() {
+  const act = cache.pays.filter((x) => x.kind === 'actual');
+  const ids = [...new Set(act.map((x) => x.payerId))];
+  if (!act.length) { $('#ch-inc').textContent = 'Brak danych.'; $('#ch-leg').replaceChildren(); return; }
+  const m = Array.from({ length: 12 }, () => ({}));
+  for (const x of act) { const i = +x.date.slice(5, 7) - 1; m[i][x.payerId] = (m[i][x.payerId] ?? 0) + taxableIncome(x.components, { remaining: 0 }); }
+  const tot = m.map((o) => Object.values(o).reduce((s, v) => s + v, 0));
+  const ymax = Math.max(Math.max(...tot) * 1.1, 1000);
+  let g = axes(ymax);
+  m.forEach((o, i) => {
+    let base = 0;
+    ids.forEach((id, j) => {
+      const v = o[id] ?? 0;
+      if (v <= 0) return;
+      const y1 = yAt(base + v, ymax), y0 = yAt(base, ymax);
+      g += `<rect x="${xAt(i) - 7}" y="${y1.toFixed(1)}" width="14" height="${(y0 - y1).toFixed(1)}" fill="${COLORS[j % COLORS.length]}"/>`;
+      base += v;
+    });
+  });
+  $('#ch-inc').innerHTML = `<svg viewBox="0 0 ${CW} ${CH}" width="100%" role="img" aria-label="Przychody miesięczne według źródeł">${g}</svg>`;
+  $('#ch-leg').replaceChildren(...ids.map((id, j) => mk('span', { style: 'margin-right:12px;display:inline-block' },
+    mk('span', { style: `display:inline-block;width:10px;height:10px;margin-right:4px;background:${COLORS[j % COLORS.length]}` }),
+    payers.find((p) => p.id === id)?.name ?? 'Płatnik')));
+}
+function renderCharts() {
+  cumulativeChart(); incomeChart();
+  const last = [...cache.raw].sort((a, b) => b.date_earned.localeCompare(a.date_earned)).slice(0, 5);
+  $('#d-last').replaceChildren(...(last.length ? last.map((x) => mk('button', { className: 'sec', style: 'display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;text-align:left', onclick: () => showDetail(x) },
+    mk('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap', textContent: `${x.date_earned} · ${histTitle(x)}` }),
+    mk('span', { style: 'white-space:nowrap', textContent: zl(+x.gross) }))) : [mk('div', { className: 'lbl', textContent: 'Brak wpisów.' })]));
+}
+
+// Notatki na pulpicie: jedna notatka na rok podatkowy, autozapis, szkic zawsze zapisany lokalnie
+let note = { id: null, version: 0, body: '' }, nTimer, nSaving = false, nAgain = false;
+const NKEY = () => `pit.note.${Y}`;
+async function loadNote() {
+  $('#n-year').textContent = Y;
+  const draft = jget(NKEY(), null);
+  const r = await sb.from('notes').select('*').eq('tax_year', Y).maybeSingle();
+  if (r.error) {
+    $('#nb').value = draft?.body ?? jget(NKEY() + '.last', '');
+    $('#ns').textContent = navigator.onLine ? 'Notatki niedostępne: ' + r.error.message : 'Offline: ostatnia znana wersja.';
+    return;
+  }
+  note = r.data ?? { id: null, version: 0, body: '' };
+  jset(NKEY() + '.last', note.body);
+  $('#nb').value = draft ? draft.body : note.body;
+  const dirty = !!draft && draft.body !== note.body;
+  $('#ns').textContent = dirty ? 'Niezapisane zmiany…' : '';
+  if (dirty) saveNote();
+}
+async function saveNote() {
+  if (nSaving) { nAgain = true; return; }
+  nSaving = true;
+  try { await saveNoteOnce(); } finally { nSaving = false; if (nAgain) { nAgain = false; saveNote(); } }
+}
+async function saveNoteOnce() {
+  const body = $('#nb').value, say = (t) => ($('#ns').textContent = t);
+  jset(NKEY(), { body });
+  if (!navigator.onLine) return say('Offline: zapisano na tym urządzeniu, wyślę po odzyskaniu połączenia.');
+  say('Zapisywanie…');
+  let r;
+  if (!note.id) r = await sb.from('notes').insert({ tax_year: Y, body }).select().single();
+  else {
+    r = await sb.from('notes').update({ body }).eq('id', note.id).eq('version', note.version).select();
+    if (!r.error && !r.data.length) {
+      const cur = await sb.from('notes').select('*').eq('id', note.id).single();
+      if (cur.error) return say('Błąd zapisu (szkic zachowany na tym urządzeniu).');
+      if (!confirm('Notatkę zmieniono na innym urządzeniu.\nOK = zapisz moją wersję (poprzednia zostaje w historii zmian).\nAnuluj = wczytaj wersję z chmury.')) {
+        note = cur.data; $('#nb').value = note.body; jset(NKEY(), null); jset(NKEY() + '.last', note.body);
+        return say('Wczytano wersję z chmury.');
+      }
+      note.version = cur.data.version;
+      return saveNoteOnce();
+    }
+    if (!r.error) r = { data: r.data[0], error: null };
+  }
+  if (r.error) return say('Błąd zapisu (szkic zachowany na tym urządzeniu).');
+  note = r.data; jset(NKEY(), null); jset(NKEY() + '.last', body);
+  say('Zapisano ' + new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }));
+}
+$('#nb').addEventListener('input', () => {
+  jset(NKEY(), { body: $('#nb').value });
+  $('#ns').textContent = 'Niezapisane zmiany…';
+  clearTimeout(nTimer); nTimer = setTimeout(saveNote, 1000);
+});
+
+// Historia lat podatkowych
+async function renderYears() {
+  const [pm, ty, dd] = await Promise.all([sb.from('payments').select('*, payment_components(*)'), sb.from('tax_years').select('*'), sb.from('deductions').select('*')]);
+  if (pm.error || ty.error || dd.error) return status('Lata podatkowe wymagają połączenia');
+  const years = [...new Set([Y, ...pm.data.map((x) => x.tax_year), ...ty.data.map((t) => t.year)])].sort((a, b) => b - a);
+  $('#y-list').replaceChildren(...years.map((yr) => {
+    const params = paramsFor(yr, ty.data);
+    const r = calculateYear(pm.data.filter((x) => x.tax_year === yr && x.kind === 'actual').map(toEngine),
+      { params, deductions: dd.data.filter((d) => d.tax_year === yr).map((d) => ({ type: d.type, amount: +d.amount })) });
+    return mk('div', { className: 'card' }, mk('div', { className: 'big', textContent: `Rok ${yr}${yr === Y ? ' (otwarty)' : ''}` }),
+      ...[`Przychód: ${zl(r.totalIncome)}`, `Podstawa: ${zl(r.base)}`, `Podatek: ${zl(r.tax)}`, `Zaliczki: ${zl(r.advances)}`,
+        `${r.difference >= 0 ? 'Dopłata' : 'Nadpłata'}: ${zl(Math.abs(r.difference))}`, ...(params.defaults ? ['Parametry domyślne z 2026, edytuj w Ustawieniach.'] : [])]
+        .map((t) => mk('div', { textContent: t })),
+      mk('div', { className: 'two' }, mk('button', { className: 'sec', textContent: 'Otwórz rok', disabled: yr === Y, onclick: () => setYear(yr) })));
+  }));
+}
+$('#y-new').onclick = () => setYear(Math.max(Y, new Date().getFullYear()) + 1);
+
+// Kopie zapasowe: eksport, walidacja i przywracanie
+const TABLES = ['payers', 'payments', 'payment_components', 'deductions', 'off_scale_income', 'tax_years', 'notes']; // rodzice przed dziecmi
+const dl = (name, text, type) => { const a = mk('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name }); document.body.append(a); a.click(); a.remove(); };
+$('#xj').onclick = async () => {
+  if (!navigator.onLine) return status('Eksport wymaga połączenia z internetem');
+  const tables = {};
+  for (const t of TABLES) { const r = await sb.from(t).select('*'); if (r.error) { if (t === 'notes') { tables[t] = []; continue; } return status('Błąd eksportu: ' + t); } tables[t] = r.data; }
+  dl(`monitor-pit-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ app: 'monitor-pit', schema: 1, exportedAt: new Date().toISOString(), tables }, null, 1), 'application/json');
+  status('Wyeksportowano kopię');
+};
+const csvCell = (v) => { const t = v == null ? '' : String(v); return /[",\n]/.test(t) ? '"' + t.replaceAll('"', '""') + '"' : t; };
+$('#xc').onclick = () => {
+  const cols = ['date_earned', 'tax_year', 'kind', 'gross', 'net', 'costs', 'social', 'advance', 'payer_base', 'note'];
+  dl('wyplaty.csv', '\ufeff' + [cols.join(','), ...cache.raw.filter((x) => !x.pending).map((x) => cols.map((c) => csvCell(x[c])).join(','))].join('\n'), 'text/csv');
+};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function validateBackup(b) {
+  if (b?.app !== 'monitor-pit') return ['To nie jest kopia Monitora PIT.'];
+  if (b.schema !== 1) return [`Nieobsługiwana wersja kopii: ${b.schema}`];
+  const T = b.tables ?? {}, e = []; T.notes ??= []; // starsze kopie nie maja notatek
+  for (const t of TABLES) if (!Array.isArray(T[t])) e.push(`Brak tabeli: ${t}`);
+  if (e.length) return e;
+  for (const t of TABLES) T[t].forEach((r, i) => { if (!UUID.test(r?.id)) e.push(`${t}[${i}]: błędny identyfikator`); });
+  const py = new Set(T.payers.map((r) => r.id)), pm = new Set(T.payments.map((r) => r.id));
+  T.payments.forEach((r, i) => {
+    if (!py.has(r.payer_id)) e.push(`payments[${i}]: nieznany płatnik`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date_earned ?? '')) e.push(`payments[${i}]: błędna data`);
+    if (!['actual', 'forecast'].includes(r.kind)) e.push(`payments[${i}]: błędny rodzaj`);
+  });
+  T.payment_components.forEach((r, i) => { if (!pm.has(r.payment_id)) e.push(`payment_components[${i}]: brak wypłaty`); if (!Number.isFinite(+r.amount)) e.push(`payment_components[${i}]: błędna kwota`); });
+  for (const t of ['deductions', 'off_scale_income']) T[t].forEach((r, i) => { if (!Number.isFinite(+r.amount)) e.push(`${t}[${i}]: błędna kwota`); });
+  return e.slice(0, 10);
+}
+$('#imp').onclick = async () => {
+  const msg = (t) => ($('#imsg').textContent = t);
+  const file = $('#imf').files[0];
+  if (!file) return msg('Wybierz plik.');
+  if (!navigator.onLine) return msg('Przywracanie wymaga połączenia z internetem.');
+  let b; try { b = JSON.parse(await file.text()); } catch { return msg('Plik nie jest poprawnym JSON.'); }
+  const errs = validateBackup(b);
+  if (errs.length) return msg('Kopia odrzucona, nic nie zmieniono: ' + errs.join('; '));
+  const n = TABLES.map((t) => `${t}: ${b.tables[t].length}`).join(', ');
+  if (!confirm(`Przywrócić dane (${n})? Wpisy o tych samych identyfikatorach zostaną zaktualizowane, pozostałe zostaną bez zmian.`)) return;
+  for (const t of TABLES) {
+    const rows = b.tables[t].map(({ user_id, version, created_at, updated_at, ...r }) => r);
+    if (!rows.length) continue;
+    const { error } = await sb.from(t).upsert(rows, { onConflict: 'id' });
+    if (error) return msg(`Błąd przy tabeli ${t}: ${error.message}. Wcześniejsze tabele mogły już zostać przywrócone.`);
+  }
+  msg('Przywrócono.'); await loadDashboard();
+};
+
+window.addEventListener('online', async () => {
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) { await flush(); await loadDashboard(); await loadNote(); }
+});
+window.addEventListener('offline', () => status('Offline: zmiany zostaną wysłane po odzyskaniu połączenia'));
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+addRow();
+start();
+</script></body></html>
