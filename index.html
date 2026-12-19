@@ -56,6 +56,7 @@ nav button{background:none;color:var(--mut);min-height:48px;border:0;font-size:1
         <label><input id="p2" type="checkbox" style="width:auto;min-height:0"> PIT-2 złożony u tego płatnika</label><button class="sec" id="padd">Zapisz płatnika</button></div></details>
       <div class="f"><span class="lbl">Data uzyskania przychodu</span><input id="dt" type="date"></div>
       <div class="f"><span class="lbl">Rodzaj wpisu</span><select id="kd"><option value="actual">rzeczywista</option><option value="forecast">prognoza</option></select></div>
+      <div class="f"><span class="lbl">Opis wpisu (opcjonalnie)</span><input id="nt" placeholder="np. Wypłata za listopad, Zlecenie 12.12"></div>
     </div>
     <div class="card"><div class="lbl">Składniki przychodu</div><div id="rows"></div><button class="sec" id="radd">Dodaj składnik</button></div>
     <div class="card">
@@ -72,6 +73,8 @@ nav button{background:none;color:var(--mut);min-height:48px;border:0;font-size:1
     <div class="f"><select id="hf"><option value="all">Wszystkie wpisy</option><option value="actual">Rzeczywiste</option><option value="forecast">Prognozy</option></select></div>
     <div id="hist"></div>
   </section>
+
+  <section id="v-det" class="hide"><div id="det"></div></section>
 
   <section id="v-ikze" class="hide">
     <div class="card"><div class="lbl">IKZE: wpłacono w roku / limit</div><div class="big" id="k-sum">–</div>
@@ -169,8 +172,8 @@ async function flush() {
 }
 
 function view(v) {
-  for (const id of ['dash', 'add', 'hist', 'zal', 'prog', 'yrs', 'more', 'ikze', 'off', 'set']) $('#v-' + id).classList.toggle('hide', id !== v);
-  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.v === v || (b.dataset.v === 'more' && ['prog', 'yrs', 'ikze', 'off', 'set'].includes(v))));
+  for (const id of ['dash', 'add', 'hist', 'det', 'zal', 'prog', 'yrs', 'more', 'ikze', 'off', 'set']) $('#v-' + id).classList.toggle('hide', id !== v);
+  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.v === v || (b.dataset.v === 'hist' && v === 'det') || (b.dataset.v === 'more' && ['prog', 'yrs', 'ikze', 'off', 'set'].includes(v))));
   if (v === 'yrs') renderYears();
 }
 document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => view(b.dataset.v)));
@@ -245,7 +248,7 @@ async function loadDashboard() {
   $('#alerts').replaceChildren(...al);
   renderHistory(); renderIkze(); renderProjection(); await loadOff();
   const n = outbox().length;
-  status(offline ? 'Offline: dane z ostatniej synchronizacji' : n ? `${n} zmian czeka na synchronizację` : 'Zsynchronizowano');
+  status(offline ? 'Offline: dane z ostatniej synchronizacji' + (n ? `. ${n} zmian czeka na wysłanie` : '') : n ? `${n} zmian czeka na synchronizację` : 'Zsynchronizowano');
 }
 
 // Formularz wypłaty
@@ -285,7 +288,7 @@ $('#save').onclick = async () => {
   const row = {
     tax_year: +$('#dt').value.slice(0, 4), payer_id: $('#payer').value, date_earned: $('#dt').value, kind: $('#kd').value, gross,
     costs: f.costs, social: f.social, advance: +$('#ad').value || 0,
-    payer_base: $('#pb').value === '' ? null : +$('#pb').value, calc_snapshot: { base },
+    payer_base: $('#pb').value === '' ? null : +$('#pb').value, calc_snapshot: { base }, note: $('#nt').value.trim() || null,
   };
   if (!editing) {
     const id = uid();
@@ -314,16 +317,45 @@ $('#save').onclick = async () => {
 };
 function resetForm() {
   editing = null; $('#save').textContent = 'Zapisz wypłatę'; $('#rows').replaceChildren(); addRow();
-  for (const id of ['#co', '#so', '#ad']) $(id).value = 0; $('#pb').value = ''; $('#dt').value = '';
+  for (const id of ['#co', '#so', '#ad']) $(id).value = 0; $('#nt').value = ''; $('#pb').value = ''; $('#dt').value = '';
 }
 
 // Historia wypłat
 const mk = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+function histTitle(x) {
+  if (x.note) return x.note;
+  const n = (x.payment_components ?? []).map((c) => c.name);
+  return n.length ? n.slice(0, 3).join(', ') + (n.length > 3 ? '…' : '') : 'Wypłata';
+}
+function showDetail(x) {
+  const e = toEngine(x), py = payers.find((p) => p.id === x.payer_id);
+  const base = paymentBase(e, { remaining: PY.zfssExempt });
+  const adv = controlAdvance(base, py?.pit2_filed ? PY.reduction / 12 : 0);
+  const line = (a, b) => mk('div', { style: 'display:flex;justify-content:space-between;gap:10px;margin:3px 0' }, mk('span', { className: 'lbl', textContent: a }), mk('span', { textContent: b }));
+  const comps = (x.payment_components ?? []).map((c) => line(c.name + (c.pit_exempt ? ' (zwolniony z PIT)' : '') + (c.category === 'zfss' ? ' (ZFŚS)' : ''), zl(+c.amount)));
+  const chk = [line('Podstawa kontrolna (aplikacja)', zl(base)), line('Zaliczka kontrolna (aplikacja)', zl(adv))];
+  if (x.payer_base != null) { const c = compareValue(base, +x.payer_base); chk.push(line(`Podstawa wg płatnika ${zl(+x.payer_base)}`, `${LBL[c.status]} (${zl(c.diff)})`)); }
+  if (+x.advance) { const c = compareValue(adv, +x.advance); chk.push(line(`Zaliczka z paska ${zl(+x.advance)}`, `${LBL[c.status]} (${zl(c.diff)})`)); }
+  const when = (t) => (t ? new Date(t).toLocaleString('pl-PL') : '–');
+  $('#det').replaceChildren(
+    mk('div', { className: 'card' }, mk('div', { className: 'big', textContent: histTitle(x) }), line('Data uzyskania przychodu', x.date_earned),
+      line('Płatnik', `${py?.name ?? ''}${py ? ` (${py.kind})` : ''}`), line('Rodzaj wpisu', x.kind === 'actual' ? 'rzeczywista' : 'prognoza')),
+    mk('div', { className: 'card' }, mk('div', { className: 'lbl', textContent: 'Składniki przychodu' }), ...comps, line('Razem (wszystkie składniki)', zl(+x.gross))),
+    mk('div', { className: 'card' }, line('Koszty uzyskania przychodu', zl(+x.costs)), line('Składki społeczne', zl(+x.social)), line('Zaliczka PIT', zl(+x.advance)),
+      line('Podstawa wg płatnika', x.payer_base == null ? 'brak' : zl(+x.payer_base))),
+    mk('div', { className: 'card' }, mk('div', { className: 'lbl', textContent: 'Kontrola' }), ...chk),
+    mk('div', { className: 'card' }, line('Dodano', x.pending ? 'czeka na synchronizację' : when(x.created_at)), line('Ostatnia zmiana', x.pending ? '–' : when(x.updated_at)), line('Wersja', String(x.version))),
+    mk('div', { className: 'two' }, mk('button', { className: 'sec', textContent: 'Wróć', onclick: () => view('hist') }),
+      mk('button', { textContent: 'Edytuj', disabled: !!x.pending, onclick: () => editPayment(x) })));
+  view('det');
+}
 function renderHistory() {
   const flt = $('#hf').value;
   const list = cache.raw.filter((x) => flt === 'all' || x.kind === flt).sort((a, b) => b.date_earned.localeCompare(a.date_earned));
   $('#hist').replaceChildren(...list.map((x) => mk('div', { className: 'card' },
+    mk('div', { style: 'font-weight:600;margin-bottom:2px', textContent: histTitle(x) }),
     mk('div', { textContent: `${x.date_earned} · ${payers.find((p) => p.id === x.payer_id)?.name ?? ''} · ${x.kind === 'actual' ? 'rzeczywista' : 'prognoza'} · ${zl(+x.gross)}` }),
+    mk('button', { textContent: 'Podgląd', style: 'margin-top:8px', onclick: () => showDetail(x) }),
     mk('div', { className: 'two' }, mk('button', { className: 'sec', textContent: 'Edytuj', onclick: () => editPayment(x) }),
       mk('button', { className: 'sec', textContent: 'Usuń', onclick: () => delPayment(x) })))));
 }
@@ -337,7 +369,7 @@ function editPayment(x) {
     addRow(c.name, c.amount);
     const r = $('#rows').lastElementChild; r.querySelector('.x').checked = c.pit_exempt; r.querySelector('.z').checked = c.category === 'zfss';
   }
-  $('#co').value = x.costs; $('#so').value = x.social; $('#ad').value = x.advance; $('#pb').value = x.payer_base ?? '';
+  $('#nt').value = x.note ?? ''; $('#co').value = x.costs; $('#so').value = x.social; $('#ad').value = x.advance; $('#pb').value = x.payer_base ?? '';
   $('#save').textContent = 'Zapisz zmiany'; control(); view('add');
 }
 async function delPayment(x) {
